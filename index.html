@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102725">
+  <title>Reindeer Royale</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#home" id="home-link"><span aria-hidden="true">❄</span> Reindeer Royale</a>
+    <div class="utilities">
+      <button id="tv" aria-label="Toggle full screen" aria-pressed="false" title="Full screen">⛶</button>
+      <button id="settings" aria-label="Settings" title="Settings">⚙</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="home" class="hero" aria-labelledby="title">
+      <div class="hero-text">
+        <h1 id="title">Reindeer<br>Royale</h1>
+        <p>The Christmas race caller for your tabletop game.</p>
+        <div class="home-actions">
+          <button id="random" class="primary">Randomized Game</button>
+          <button id="choose">Recorded Games</button>
+        </div>
+        <button id="help" class="text-button">How to Play</button>
+      </div>
+    </section>
+
+    <section id="race-screen" hidden aria-labelledby="round">
+      <div class="race-banner">
+        <span class="elf-crowd" aria-hidden="true"></span>
+        <div><p id="series-name"></p><h1 id="round">Race 1 of 4</h1></div>
+        <div id="status" class="status"><i></i><span>Ready at the gate</span></div>
+      </div>
+      <section class="track-panel" aria-label="Reindeer race track">
+        <div id="track" class="track"></div>
+        <div class="track-foot"><span><i class="cut-key"></i> Bet cutoff <strong id="crossings">0 / 3</strong></span><span><i class="finish-key"></i> Finish</span></div>
+      </section>
+      <div class="race-controls">
+        <div class="roll-card">
+          <div class="dice" id="dice" role="img" aria-label="No roll yet"><span></span><span></span></div>
+          <div><small>LAST ROLL</small><strong id="roll-label">Waiting for first roll</strong></div>
+        </div>
+        <div class="race-actions">
+          <button id="show-results" hidden>Results</button>
+          <button id="race-main" class="primary">Start Race</button>
+        </div>
+      </div>
+    </section>
+    <p id="announcements" class="sr-only" role="status" aria-live="polite"></p>
+  </main>
+
+  <dialog id="modal" aria-labelledby="modal-title">
+    <div class="dialog-head"><h2 id="modal-title"></h2><form method="dialog"><button aria-label="Close dialog">✕</button></form></div>
+    <div id="modal-body"></div>
+  </dialog>
+</body>
+</html>
