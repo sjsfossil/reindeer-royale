@@ -1,14 +1,9 @@
 import { applyRoll, createRace, getRanks, makeRecording, racers, referenceRules, throwDice } from './engine.mjs?v=live-rooms';
 import { LiveRoom, normalizeCode, roomRequest } from './rooms.mjs';
+import { santaLines } from './santa-lines.mjs';
 
 const $ = id => document.getElementById(id);
-const announcers = [
-  {name:'Holly', pitch:1.2, rate:1.08},
-  {name:'Nicholas', pitch:.82, rate:.99},
-  {name:'Peppermint', pitch:1.37, rate:1.16},
-  {name:'Frost', pitch:.98, rate:1.03},
-];
-const settings = {sound:true, voice:true, voiceId:'', announcer:0, pace:2};
+const settings = {sound:true, voice:true, pace:2};
 try {
   const old = JSON.parse(localStorage.getItem('reindeer-royale-settings'));
   for (const key of Object.keys(settings)) {
@@ -16,12 +11,12 @@ try {
   }
 } catch {}
 if (settings.pace < .5 || settings.pace > 5 || !Number.isInteger(settings.pace * 2)) settings.pace = 2;
-if (!announcers[settings.announcer]) settings.announcer = 0;
 
 const colors = ['#a8d9fa','#a8d9fa','#ffc27d','#ffadba','#ffe3a2','#ffadba','#ffc27d','#a8d9fa','#a8d9fa'];
 const seriesLength = 4;
 let phase = 'home', round = 1, game = null, state = createRace();
 let countdown = 0, timer, trackRows, audio, screenMode = false;
+let santaBuffer, santaLoading, santaPlaying, santaPending;
 let modalKind, pausedForMenu = false;
 let liveRoom = null;
 let paintedRace;
@@ -35,12 +30,23 @@ function saveSettings() {
   try { localStorage.setItem('reindeer-royale-settings', JSON.stringify(settings)); } catch {}
 }
 
-function useAudio() {
+function useAudio(preview = false) {
   const Context = window.AudioContext || window.webkitAudioContext;
-  if (!settings.sound || !Context) return;
+  if ((!settings.sound && !settings.voice && !preview) || !Context) return;
   try {
     audio ||= new Context();
-    if (audio.state === 'suspended') audio.resume().catch(() => {});
+    if (audio.state !== 'running') audio.resume().then(playSanta).catch(() => {});
+    if ((settings.voice || preview) && !santaBuffer && !santaLoading) {
+      santaLoading = fetch(new URL('./assets/santa-race.mp3', import.meta.url))
+        .then(response => {
+          if (!response.ok) throw new Error('Could not load Santa audio');
+          return response.arrayBuffer();
+        })
+        .then(bytes => audio.decodeAudioData(bytes))
+        .then(buffer => { santaBuffer = buffer; playSanta(); })
+        .catch(() => {})
+        .finally(() => { santaLoading = null; });
+    }
   } catch {}
 }
 
@@ -62,20 +68,41 @@ function chime(notes, volume = .04, spacing = .10) {
   });
 }
 
-function say(line) {
-  $('announcements').textContent = line;
-  if (!settings.voice || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
-  try {
-    const profile = announcers[settings.announcer];
-    const message = new SpeechSynthesisUtterance(line);
-    const voice = speechSynthesis.getVoices().find(option => option.voiceURI === settings.voiceId);
-    if (voice) message.voice = voice;
-    message.lang = voice?.lang || 'en-US';
-    message.pitch = profile.pitch;
-    message.rate = profile.rate * (!game?.number && settings.pace < 1.5 ? 1.25 : 1.03);
-    speechSynthesis.cancel();
-    speechSynthesis.speak(message);
-  } catch {}
+function stopSanta() {
+  santaPending = null;
+  if (santaPlaying) santaPlaying.source.stop();
+  santaPlaying = null;
+}
+
+function playSanta() {
+  if (!santaPending || !santaBuffer || audio.state !== 'running') return;
+  const {line, rank, requested} = santaPending;
+  santaPending = null;
+  if (performance.now()-requested > 1600) return;
+  if (santaPlaying) {
+    if (rank === 0 || santaPlaying.rank > rank) return;
+    santaPlaying.source.stop();
+  }
+  const source = audio.createBufferSource();
+  source.buffer = santaBuffer;
+  source.connect(audio.destination);
+  santaPlaying = {source,rank};
+  source.onended = () => {
+    source.disconnect();
+    if (santaPlaying?.source === source) santaPlaying = null;
+  };
+  source.start(0,line[0],line[1]);
+}
+
+function say(cue, preview = false) {
+  const line = santaLines[cue];
+  $('announcements').textContent = line[2];
+  if (!settings.voice && !preview) return;
+  const rank = preview ? 4 : cue.startsWith('roll') ? 0 : cue.startsWith('win') || cue === 'cutoff' ? 3 : 1;
+  if (!santaPending || rank >= santaPending.rank || performance.now()-santaPending.requested > 1600) {
+    santaPending = {line,rank,requested:performance.now()};
+  }
+  playSanta();
 }
 
 function buildTrack() {
@@ -164,7 +191,7 @@ function openModal(kind, title, content) {
 
 function clearTimer() {
   clearTimeout(timer);
-  window.speechSynthesis?.cancel();
+  stopSanta();
 }
 
 function prepareRace(nextRound) {
@@ -201,20 +228,18 @@ function scheduleRoll() {
 }
 
 function announceRoll(previous) {
-  const name = racers[state.last].name;
   if (state.finished) {
     chime([523,659,784,1047], .065, .15);
-    say(name + ' wins!');
+    say('win' + state.last);
   } else if (state.closed && !previous.closed) {
     chime([440,330,262], .065, .13);
-    say('No more bets!');
+    say('cutoff');
   } else if (!state.closed && state.passed > previous.passed) {
     chime([587,784]);
-    say(name + ' crosses the line.');
+    say('cross' + state.last);
   } else {
-    const roll = state.total === 2 ? 'Snake eyes' : state.total === 12 ? 'Boxcars' : state.total;
     chime(state.step > 1 ? [523,659,880] : [440], .024);
-    say(state.step > 1 ? roll + '! ' + name + ' surges!' : String(roll));
+    say((state.step > 1 ? 'boost' : 'roll') + state.total);
   }
 }
 
@@ -222,7 +247,7 @@ function countDown() {
   if (phase !== 'countdown') return;
   if (countdown === 0) {
     phase = 'running';
-    say('And the reindeer are off!');
+    say('off');
     chime([523,784]);
     render();
     scheduleRoll();
@@ -302,7 +327,7 @@ $('race-main').onclick = () => {
     useAudio();
     phase = 'countdown';
     countdown = 3;
-    say('Race ' + round + ' starts in three.');
+    say('start' + round);
     countDown();
   } else if (phase === 'countdown' || phase === 'running') pause();
   else if (phase === 'paused') resume();
@@ -316,10 +341,7 @@ $('help').onclick = () => openModal('help', 'How to Play',
   + '<a class="rules-link" href="https://www.alderac.com/ready-set-bet/" target="_blank" rel="noopener noreferrer">Publisher’s tabletop rules ↗</a>');
 $('choose').onclick = () => {
   openModal('choose', 'Select a Game',
-    '<p>Each recorded game has four repeatable races.</p><label class="chooser">Announcer <select id="game-voice"></select></label><div class="game-list"></div>');
-  for (const [index, announcer] of announcers.entries()) $('game-voice').add(new Option(announcer.name,index));
-  $('game-voice').value = settings.announcer;
-  $('game-voice').onchange = () => { settings.announcer = Number($('game-voice').value); saveSettings(); };
+    '<p>Each recorded game has four repeatable races.</p><div class="game-list"></div>');
   const list = $('modal-body').querySelector('.game-list');
   for (let number = 1; number <= 15; number++) {
     const button = document.createElement('button');
@@ -334,17 +356,6 @@ $('home-link').onclick = event => {
   if (phase !== 'home' && (phase === 'finished' && round === seriesLength || window.confirm('Leave this game and return to the main menu?'))) home();
 };
 
-function syncVoiceOptions() {
-  const select = $('voice-choice');
-  if (!select) return;
-  const selected = select.value || settings.voiceId;
-  select.replaceChildren(new Option('Device default', ''));
-  for (const voice of window.speechSynthesis?.getVoices() || []) {
-    if (voice.lang.startsWith('en')) select.add(new Option(voice.name, voice.voiceURI));
-  }
-  select.value = [...select.options].some(option => option.value === selected) ? selected : '';
-}
-
 $('settings').onclick = () => {
   pausedForMenu = !liveRoom && (phase === 'running' || phase === 'countdown');
   if (pausedForMenu) pause();
@@ -353,13 +364,11 @@ $('settings').onclick = () => {
     '<form class="settings-form" id="settings-form">'
     + (recorded || liveRoom ? '' : '<div class="pace-row"><span id="pace-label">Seconds between rolls</span><div class="pace-control" role="group" aria-labelledby="pace-label">'
     + '<button type="button" aria-label="Faster" id="faster">−</button><output id="pace-value"></output><button type="button" aria-label="Slower" id="slower">+</button></div></div>')
-    + (recorded && !liveRoom ? '' : '<label><input id="voice-enabled" type="checkbox"> Commentary</label><label>Device voice <select id="voice-choice"></select></label>')
+    + '<div class="voice-row"><label><input id="voice-enabled" type="checkbox"> Santa commentary</label><button type="button" id="voice-preview">Preview Santa</button></div>'
     + '<label><input id="sound-enabled" type="checkbox"> Sound effects</label>'
     + '<button class="primary">Continue</button>' + (phase === 'home' ? '' : '<button type="button" id="settings-home">Main Menu</button>') + '</form>');
-  if ($('voice-enabled')) {
-    $('voice-enabled').checked = settings.voice;
-    syncVoiceOptions();
-  }
+  $('voice-enabled').checked = settings.voice;
+  $('voice-preview').onclick = () => { useAudio(true); say('preview',true); };
   if ($('pace-value')) {
     let pace = settings.pace;
     const showPace = () => {
@@ -381,13 +390,10 @@ $('settings').onclick = () => {
     home();
   };
 };
-window.speechSynthesis?.addEventListener('voiceschanged', syncVoiceOptions);
 $('modal').addEventListener('close', () => {
   if (modalKind !== 'settings') return;
-  if ($('voice-enabled')) {
-    settings.voice = $('voice-enabled').checked;
-    settings.voiceId = $('voice-choice').value;
-  }
+  stopSanta();
+  settings.voice = $('voice-enabled').checked;
   if ($('pace-value')) settings.pace = Number($('pace-value').dataset.pace);
   settings.sound = $('sound-enabled').checked;
   saveSettings();
@@ -459,11 +465,12 @@ function drawRoom(snapshot, initial = false) {
   }
   phase = snapshot.phase;
   countdown = snapshot.countdown;
+  if (phase === 'paused' && previousPhase !== 'paused') stopSanta();
   const singleRoll = !initial && !corrected && state.rolls === previous.rolls+1;
   if (singleRoll || (!initial && state.finished && previousPhase !== 'finished')) announceRoll(previous);
   else if (!initial && previousPhase === 'countdown' && phase === 'running') {
     chime([523,784]);
-    say('And the reindeer are off!');
+    say('off');
   }
   render(singleRoll);
   if (phase === 'finished' && previousPhase !== 'finished') {

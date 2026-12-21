@@ -181,8 +181,6 @@ body.tv .lane { min-height: clamp(28px,6.05vh,82px); }
   #race-screen:is([data-phase="running"],[data-phase="finished"]) .elf-crowd { animation: none; }
 }
 .runner small { margin-left:auto; color:var(--runner); font-size: .66em; font-variant-numeric: tabular-nums; }
-.chooser { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:12px; }
-.chooser select { padding:8px 10px; min-height:42px; }
 @media (max-width:640px) { .runner small { display:none; } }
 .text-button { display: block; margin-top: 10px; padding-left: 0; color: var(--gold); background: none; border-color: transparent; }
 .text-button:hover { background: none; text-decoration: underline; border-color: transparent; }
@@ -209,3 +207,4 @@ body.tv .lane { min-height: clamp(28px,6.05vh,82px); }
   .room-bar { margin-bottom:4px; padding-block:2px; }
   .room-bar button { min-height:28px; padding-block:3px; }
 }
+.voice-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }

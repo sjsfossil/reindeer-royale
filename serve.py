@@ -9,6 +9,7 @@ PUBLIC = {
     "/", "/index.html", "/styles.css", "/app.mjs", "/engine.mjs", "/rooms.mjs",
     "/assets/north-pole.webp", "/assets/frost-circuit.webp", "/assets/racers.webp",
     "/assets/gallop.webp", "/assets/elf-crowd.webp",
+    "/santa-lines.mjs", "/assets/santa-race.mp3",
 }
 
 
