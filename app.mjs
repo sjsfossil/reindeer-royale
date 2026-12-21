@@ -1,4 +1,4 @@
-import { applyRoll, createRace, getRanks, makeRecording, racers, referenceRules, throwDice } from './engine.mjs';
+import { applyRoll, createRace, getRanks, makeRecording, racers, referenceRules, throwDice } from './engine.mjs?v=live-rooms';
 import { LiveRoom, normalizeCode, roomRequest } from './rooms.mjs';
 
 const $ = id => document.getElementById(id);
