@@ -89,6 +89,7 @@ main { max-width: 1320px; margin: auto; padding: 0 24px 22px; }
 .lane:nth-child(even) .runner { background: #1c4138; }
 .lane.active .runner { background: #294e42; }
 .runner b { display: grid; place-items: center; min-width: 36px; padding: 2px 3px; border-radius: 4px; background: var(--runner); color: #142725; font-size: .78em; box-shadow: inset 0 0 0 1px #ffffff82; }
+.runner b[data-dice="7"] { background: #000; color: #fff; }
 .runner span { overflow: hidden; text-overflow: ellipsis; }
 .course {
   position: relative; margin-inline: var(--runway-inset); border-left: 1px solid #6a899b;

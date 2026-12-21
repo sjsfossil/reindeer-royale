@@ -114,7 +114,7 @@ function buildTrack() {
   }).join('');
   $('track').innerHTML = '<div class="track-head" aria-hidden="true"><span>REINDEER</span><div class="scale">' + scale + '</div></div>'
     + racers.map((racer, index) =>
-      '<div class="lane" style="--runner:' + colors[index] + '"><div class="runner"><b>' + racer.dice + '</b><span>' + racer.name
+      '<div class="lane" style="--runner:' + colors[index] + '"><div class="runner"><b data-dice="' + racer.dice + '">' + racer.dice + '</b><span>' + racer.name
       + '</span><small title="Matching-roll bonus">+' + racer.bonus + '</small></div><div class="course" aria-hidden="true">'
       + '<span class="marker" style="--sprite-row:' + index + '"><span class="racer-art"></span><span class="gallop-art"></span></span>'
       + '</div><span class="sr-only lane-position"></span></div>').join('');
