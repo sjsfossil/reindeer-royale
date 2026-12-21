@@ -28,6 +28,20 @@ export function throwDice(random = Math.random) {
   return diePairs[Math.floor(random()*36)];
 }
 
+export function makeRecording(number) {
+  return Array.from({length:4}, (_, index) => {
+    const random = number ? seeded(12252026 + number * 5381 + index * 4099) : Math.random;
+    let simulation = createRace();
+    const rolls = [];
+    while (!simulation.finished) {
+      const dice = throwDice(random);
+      rolls.push(dice);
+      simulation = applyRoll(simulation, dice[0] + dice[1], referenceRules, dice);
+    }
+    return rolls;
+  });
+}
+
 export function createRace() {
   return {positions:Array(9).fill(0), last:-1, eligible:false, rolls:0, passed:0, closed:false,
     finished:false, eyes:0, cars:0, dice:null, total:null, step:0};

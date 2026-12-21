@@ -25,12 +25,17 @@
         <div class="home-actions">
           <button id="random" class="primary">Randomized Game</button>
           <button id="choose">Recorded Games</button>
+          <button id="live">Live Room</button>
         </div>
         <button id="help" class="text-button">How to Play</button>
       </div>
     </section>
 
     <section id="race-screen" hidden aria-labelledby="round">
+      <div id="room-bar" class="room-bar" hidden>
+        <div><span id="room-role"></span> <strong id="room-code"></strong><small id="room-note" role="status"></small></div>
+        <div><button id="room-invite">Invite</button><button id="room-leave">Leave</button></div>
+      </div>
       <div class="race-banner">
         <span class="elf-crowd" aria-hidden="true"></span>
         <div><p id="series-name"></p><h1 id="round">Race 1 of 4</h1></div>

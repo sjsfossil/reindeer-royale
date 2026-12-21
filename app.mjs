@@ -1,4 +1,5 @@
-import { applyRoll, createRace, getRanks, racers, referenceRules, seeded, throwDice } from './engine.mjs';
+import { applyRoll, createRace, getRanks, makeRecording, racers, referenceRules, throwDice } from './engine.mjs';
+import { LiveRoom, normalizeCode, roomRequest } from './rooms.mjs';
 
 const $ = id => document.getElementById(id);
 const announcers = [
@@ -22,6 +23,7 @@ const seriesLength = 4;
 let phase = 'home', round = 1, game = null, state = createRace();
 let countdown = 0, timer, trackRows, audio, screenMode = false;
 let modalKind, pausedForMenu = false;
+let liveRoom = null;
 let paintedRace;
 const diceFaces = [...$('dice').children];
 for (const face of diceFaces) face.innerHTML = '<i></i>'.repeat(9);
@@ -31,20 +33,6 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 function saveSettings() {
   try { localStorage.setItem('reindeer-royale-settings', JSON.stringify(settings)); } catch {}
-}
-
-function makeRecording(number) {
-  return Array.from({length:seriesLength}, (_, index) => {
-    const random = seeded(12252026 + number * 5381 + index * 4099);
-    let simulation = createRace();
-    const rolls = [];
-    while (!simulation.finished) {
-      const dice = throwDice(random);
-      rolls.push(dice);
-      simulation = applyRoll(simulation, dice[0] + dice[1], referenceRules, dice);
-    }
-    return rolls;
-  });
 }
 
 function useAudio() {
@@ -109,7 +97,7 @@ function buildTrack() {
 
 function movementTime() {
   if (reducedMotion.matches) return 0;
-  const interval = 1000 * (game.number ? 2 : settings.pace);
+  const interval = liveRoom ? game.pace : 1000 * (game.number ? 2 : settings.pace);
   return Math.min(interval - 45, state.step > 1 ? 640 : 385);
 }
 
@@ -124,12 +112,12 @@ function gallop(marker, duration) {
   standing.animate([{opacity:0}, {opacity:0}], {duration});
 }
 
-function render() {
+function render(animate = true) {
   $('home').hidden = phase !== 'home';
   $('race-screen').hidden = phase === 'home';
   $('race-screen').dataset.phase = phase;
   if (phase === 'home') return;
-  const newRoll = paintedRace !== state && state.last >= 0;
+  const newRoll = animate && paintedRace !== state && state.last >= 0;
   $('series-name').textContent = game.number ? 'Recorded Game ' + game.number : 'Randomized Game';
   $('round').textContent = 'Race ' + round + ' of ' + seriesLength;
   $('status').className = 'status' + (state.finished ? '' : state.closed && phase === 'running' ? ' closed' : phase === 'running' ? '' : ' wait');
@@ -143,7 +131,7 @@ function render() {
     node.row.classList.toggle('active', state.last === index);
     node.row.classList.toggle('winner', state.finished && state.last === index);
     node.marker.classList.toggle('bonus', state.last === index && state.step > 1);
-    if (!state.rolls) node.marker.style.setProperty('--travel-time','0ms');
+    if (!animate || !state.rolls) node.marker.style.setProperty('--travel-time','0ms');
     if (newRoll && state.last === index) {
       const duration = movementTime();
       node.marker.style.setProperty('--travel-time',duration + 'ms');
@@ -160,9 +148,10 @@ function render() {
     ? (state.total === 2 ? 'Snake eyes' : state.total === 12 ? 'Boxcars' : state.total) + ' · ' + racers[state.last].name + ' +' + state.step
     : 'Waiting for first roll';
   $('show-results').hidden = phase !== 'finished';
+  $('race-main').hidden = Boolean(liveRoom && !liveRoom.hostKey);
   $('race-main').textContent = {
     ready:'Start Race', countdown:'Pause Race', running:'Pause Race', paused:'Resume Race',
-    finished:round < seriesLength ? 'Next Race' : 'Main Menu',
+    finished:round < seriesLength ? 'Next Race' : liveRoom ? 'End Room' : 'Main Menu',
   }[phase];
 }
 
@@ -201,29 +190,32 @@ function scheduleRoll() {
     const dice = game.rolls?.[round - 1][state.rolls] ?? throwDice();
     const previous = state;
     state = applyRoll(state, dice[0] + dice[1], referenceRules, dice);
-    const name = racers[state.last].name;
     if (state.finished) {
       phase = 'finished';
-      chime([523,659,784,1047], .065, .15);
-      say(name + ' wins!');
-      render();
-      timer = setTimeout(showResults, movementTime() + 110);
-      return;
     }
-    if (state.closed && !previous.closed) {
-      chime([440,330,262], .065, .13);
-      say('No more bets!');
-    } else if (!state.closed && state.passed > previous.passed) {
-      chime([587,784]);
-      say(name + ' crosses the line.');
-    } else {
-      const roll = state.total === 2 ? 'Snake eyes' : state.total === 12 ? 'Boxcars' : state.total;
-      chime(state.step > 1 ? [523,659,880] : [440], .024);
-      say(state.step > 1 ? roll + '! ' + name + ' surges!' : String(roll));
-    }
+    announceRoll(previous);
     render();
+    if (state.finished) timer = setTimeout(showResults, movementTime() + 110);
     scheduleRoll();
   }, 1000 * (game.number ? 2 : settings.pace));
+}
+
+function announceRoll(previous) {
+  const name = racers[state.last].name;
+  if (state.finished) {
+    chime([523,659,784,1047], .065, .15);
+    say(name + ' wins!');
+  } else if (state.closed && !previous.closed) {
+    chime([440,330,262], .065, .13);
+    say('No more bets!');
+  } else if (!state.closed && state.passed > previous.passed) {
+    chime([587,784]);
+    say(name + ' crosses the line.');
+  } else {
+    const roll = state.total === 2 ? 'Snake eyes' : state.total === 12 ? 'Boxcars' : state.total;
+    chime(state.step > 1 ? [523,659,880] : [440], .024);
+    say(state.step > 1 ? roll + '! ' + name + ' surges!' : String(roll));
+  }
 }
 
 function countDown() {
@@ -255,6 +247,7 @@ function resume() {
 }
 
 function home() {
+  if (liveRoom) detachRoom();
   clearTimer();
   if ($('modal').open) $('modal').close();
   phase = 'home';
@@ -263,6 +256,11 @@ function home() {
 }
 
 function next() {
+  if (liveRoom) {
+    if (round === seriesLength) leaveRoom();
+    else roomCommand('next');
+    return;
+  }
   if (round === seriesLength) home();
   else {
     if ($('modal').open) $('modal').close();
@@ -284,12 +282,22 @@ function showResults() {
     '<div class="winner-card"><span class="racer-art" style="--sprite-row:' + state.last + '" aria-hidden="true"></span><div><small>FIRST ACROSS THE LINE</small><strong>' + racers[state.last].name + '</strong></div></div>'
     + '<ul class="results">' + rows + '</ul><div class="result-stats"><span>Snake eyes <strong>' + state.eyes
     + '×</strong></span><span>Boxcars <strong>' + state.cars + '×</strong></span><span>Total rolls <strong>' + state.rolls
-    + '</strong></span></div><button class="primary result-next" id="result-next">' + (round === seriesLength ? 'Main Menu' : 'Next Race') + '</button>');
-  $('result-next').onclick = next;
-  $('result-next').focus();
+    + '</strong></span></div>' + (liveRoom && !liveRoom.hostKey
+      ? '<p>' + (round === seriesLength ? 'The final race is complete.' : 'Waiting for the host to start the next race.') + '</p>'
+      : '<button class="primary result-next" id="result-next">' + (round < seriesLength ? 'Next Race' : liveRoom ? 'End Room' : 'Main Menu') + '</button>'));
+  if ($('result-next')) {
+    $('result-next').onclick = next;
+    $('result-next').focus();
+  }
 }
 
 $('race-main').onclick = () => {
+  if (liveRoom) {
+    useAudio();
+    if (phase === 'finished') next();
+    else roomCommand({ready:'start',countdown:'pause',running:'pause',paused:'resume'}[phase]);
+    return;
+  }
   if (phase === 'ready') {
     useAudio();
     phase = 'countdown';
@@ -322,6 +330,7 @@ $('choose').onclick = () => {
 };
 $('home-link').onclick = event => {
   event.preventDefault();
+  if (liveRoom) { leaveRoom(); return; }
   if (phase !== 'home' && (phase === 'finished' && round === seriesLength || window.confirm('Leave this game and return to the main menu?'))) home();
 };
 
@@ -337,18 +346,21 @@ function syncVoiceOptions() {
 }
 
 $('settings').onclick = () => {
-  pausedForMenu = phase === 'running' || phase === 'countdown';
+  pausedForMenu = !liveRoom && (phase === 'running' || phase === 'countdown');
   if (pausedForMenu) pause();
   const recorded = phase !== 'home' && game.number;
   openModal('settings', 'Settings',
     '<form class="settings-form" id="settings-form">'
-    + (recorded ? '' : '<div class="pace-row"><span id="pace-label">Seconds between rolls</span><div class="pace-control" role="group" aria-labelledby="pace-label">'
-    + '<button type="button" aria-label="Faster" id="faster">−</button><output id="pace-value"></output><button type="button" aria-label="Slower" id="slower">+</button></div></div>'
-    + '<label><input id="voice-enabled" type="checkbox"> Commentary</label><label>Device voice <select id="voice-choice"></select></label>')
+    + (recorded || liveRoom ? '' : '<div class="pace-row"><span id="pace-label">Seconds between rolls</span><div class="pace-control" role="group" aria-labelledby="pace-label">'
+    + '<button type="button" aria-label="Faster" id="faster">−</button><output id="pace-value"></output><button type="button" aria-label="Slower" id="slower">+</button></div></div>')
+    + (recorded && !liveRoom ? '' : '<label><input id="voice-enabled" type="checkbox"> Commentary</label><label>Device voice <select id="voice-choice"></select></label>')
     + '<label><input id="sound-enabled" type="checkbox"> Sound effects</label>'
     + '<button class="primary">Continue</button>' + (phase === 'home' ? '' : '<button type="button" id="settings-home">Main Menu</button>') + '</form>');
-  if (!recorded) {
+  if ($('voice-enabled')) {
     $('voice-enabled').checked = settings.voice;
+    syncVoiceOptions();
+  }
+  if ($('pace-value')) {
     let pace = settings.pace;
     const showPace = () => {
       $('pace-value').value = pace + ' s';
@@ -359,11 +371,11 @@ $('settings').onclick = () => {
     $('faster').onclick = () => { pace -= .5; showPace(); if ($('faster').disabled) $('slower').focus(); };
     $('slower').onclick = () => { pace += .5; showPace(); if ($('slower').disabled) $('faster').focus(); };
     showPace();
-    syncVoiceOptions();
   }
   $('sound-enabled').checked = settings.sound;
   $('settings-form').onsubmit = event => { event.preventDefault(); $('modal').close(); };
   if ($('settings-home')) $('settings-home').onclick = () => {
+    if (liveRoom) { leaveRoom(); return; }
     if (!window.confirm('Leave this game and return to the main menu?')) return;
     pausedForMenu = false;
     home();
@@ -375,8 +387,8 @@ $('modal').addEventListener('close', () => {
   if ($('voice-enabled')) {
     settings.voice = $('voice-enabled').checked;
     settings.voiceId = $('voice-choice').value;
-    settings.pace = Number($('pace-value').dataset.pace);
   }
+  if ($('pace-value')) settings.pace = Number($('pace-value').dataset.pace);
   settings.sound = $('sound-enabled').checked;
   saveSettings();
   useAudio();
@@ -397,6 +409,184 @@ $('tv').onclick = async () => {
   } catch {}
 };
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setTv(false); });
+
+const hostStorage = 'reindeer-royale-host';
+let roomOpening = false;
+
+function roomLink(code) {
+  const link = new URL(location.href);
+  link.searchParams.set('room',code);
+  link.hash = '';
+  return link.href;
+}
+
+function detachRoom() {
+  const code = liveRoom.snapshot.code;
+  liveRoom.close();
+  liveRoom = null;
+  $('room-bar').hidden = true;
+  $('race-main').disabled = false;
+  try {
+    if (JSON.parse(sessionStorage.getItem(hostStorage))?.code === code) sessionStorage.removeItem(hostStorage);
+  } catch {}
+  const link = new URL(location.href);
+  link.searchParams.delete('room');
+  history.replaceState(null,'',link);
+}
+
+function roomEnded() {
+  home();
+  openModal('room-ended','Room closed','<p>The host ended the room or the room expired.</p>');
+}
+
+function drawRoom(snapshot, initial = false) {
+  if (snapshot.phase === 'ended') { roomEnded(); return; }
+  const newRound = round !== snapshot.round;
+  const corrected = !newRound && snapshot.rolls.length < state.rolls;
+  if (newRound) {
+    clearTimer();
+    round = snapshot.round;
+    state = createRace();
+    phase = 'ready';
+    if (modalKind === 'results' && $('modal').open) $('modal').close();
+  }
+  if (!initial && !newRound && phase === snapshot.phase && countdown === snapshot.countdown && state.rolls === snapshot.rolls.length) return;
+  if (corrected) state = createRace();
+  const previous = state;
+  const previousPhase = phase;
+  for (const dice of snapshot.rolls.slice(state.rolls)) {
+    state = applyRoll(state,dice[0]+dice[1],referenceRules,dice);
+  }
+  phase = snapshot.phase;
+  countdown = snapshot.countdown;
+  const singleRoll = !initial && !corrected && state.rolls === previous.rolls+1;
+  if (singleRoll || (!initial && state.finished && previousPhase !== 'finished')) announceRoll(previous);
+  else if (!initial && previousPhase === 'countdown' && phase === 'running') {
+    chime([523,784]);
+    say('And the reindeer are off!');
+  }
+  render(singleRoll);
+  if (phase === 'finished' && previousPhase !== 'finished') {
+    timer = setTimeout(showResults, singleRoll ? movementTime()+110 : 0);
+  }
+}
+
+function attachRoom(snapshot,hostKey) {
+  clearTimer();
+  state = createRace();
+  round = snapshot.round;
+  phase = 'ready';
+  game = {number:snapshot.number,pace:snapshot.pace};
+  $('room-bar').hidden = false;
+  $('room-role').textContent = hostKey ? 'Hosting room' : 'Watching room';
+  $('room-code').textContent = snapshot.code;
+  $('room-note').textContent = '';
+  $('room-leave').textContent = hostKey ? 'End room' : 'Leave';
+  history.replaceState(null,'',roomLink(snapshot.code));
+  if (hostKey) {
+    try { sessionStorage.setItem(hostStorage,JSON.stringify({code:snapshot.code,hostKey})); } catch {}
+  }
+  if ($('modal').open) $('modal').close();
+  let initial = true;
+  liveRoom = new LiveRoom(snapshot,hostKey,{
+    draw:frame => { drawRoom(frame,initial); initial = false; },
+    report:message => { $('room-note').textContent = message; },
+    expired:roomEnded,
+  });
+  liveRoom.start();
+}
+
+async function roomCommand(action) {
+  const current = liveRoom;
+  if (!action || !current?.hostKey || current.commandPending) return;
+  $('race-main').disabled = true;
+  const nextButton = $('result-next');
+  if (nextButton) nextButton.disabled = true;
+  try {
+    await current.command(action);
+  } catch (error) {
+    if (error.status === 404) roomEnded();
+    else {
+      const message = error.message || 'Could not update the room.';
+      $('room-note').textContent = message;
+      if ($('modal').open && modalKind === 'results') $('announcements').textContent = message;
+    }
+  } finally {
+    if (liveRoom === current) $('race-main').disabled = false;
+    if (nextButton) nextButton.disabled = false;
+  }
+}
+
+function leaveRoom() {
+  if (!liveRoom.hostKey) home();
+  else if (window.confirm('End this room for everyone?')) roomCommand('end');
+}
+
+function openRoomPicker(code = '') {
+  const games = Array.from({length:15}, (_,index) => '<option value="' + (index+1) + '">Recorded Game ' + (index+1) + '</option>').join('');
+  openModal('rooms','Live Room',
+    '<p>Host a race, or enter a friend’s room code to watch it live.</p>'
+    + '<form id="join-room-form" class="room-form"><label for="join-code">Room code</label>'
+    + '<input id="join-code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" required>'
+    + '<button class="primary">Join Room</button></form>'
+    + '<form id="create-room-form" class="room-form"><label for="room-game">Game to host</label>'
+    + '<select id="room-game"><option value="0">Randomized Game</option>' + games + '</select>'
+    + '<button>Create Room</button></form><p id="room-message" role="status"></p>');
+  $('join-code').value = code;
+  if (code) $('join-code').focus();
+  $('join-room-form').onsubmit = event => {
+    event.preventDefault();
+    openRoom({action:'view',code:normalizeCode($('join-code').value)});
+  };
+  $('create-room-form').onsubmit = event => {
+    event.preventDefault();
+    openRoom({action:'create',number:Number($('room-game').value),pace:settings.pace*1000});
+  };
+}
+
+async function openRoom(request, rememberedHost) {
+  if (roomOpening) return;
+  roomOpening = true;
+  useAudio();
+  const buttons = [...$('modal-body').querySelectorAll('button')];
+  buttons.forEach(button => { button.disabled = true; });
+  if ($('room-message')) $('room-message').textContent = 'Connecting…';
+  try {
+    const result = await roomRequest(request);
+    if (phase === 'home' && !liveRoom) attachRoom(result.room,result.hostKey || rememberedHost);
+  } catch (error) {
+    if (rememberedHost && error.status === 404) {
+      try { sessionStorage.removeItem(hostStorage); } catch {}
+    }
+    if (!liveRoom && (rememberedHost || modalKind === 'rooms')) {
+      if (!$('room-message')) openRoomPicker(request.code);
+      $('room-message').textContent = error.message || 'Could not connect to the room.';
+    }
+  } finally {
+    buttons.forEach(button => { button.disabled = false; });
+    roomOpening = false;
+  }
+}
+
+$('live').onclick = () => openRoomPicker();
+$('room-leave').onclick = leaveRoom;
+$('room-invite').onclick = () => {
+  const {code} = liveRoom.snapshot;
+  openModal('invite','Invite friends',
+    '<p>Share this link or give your friends the room code <strong>' + code + '</strong>.</p>'
+    + '<div class="room-form"><label for="room-link">Invite link</label><input id="room-link" readonly>'
+    + '<button type="button" id="copy-invite">Copy link</button></div><p id="copy-status" role="status"></p>');
+  $('room-link').value = roomLink(code);
+  $('copy-invite').onclick = async () => {
+    const input = $('room-link');
+    const status = $('copy-status');
+    input.select();
+    try { await navigator.clipboard.writeText(input.value); status.textContent = 'Link copied.'; }
+    catch { status.textContent = 'Copy the selected link to share it.'; }
+  };
+};
+document.addEventListener('visibilitychange',() => { if (!document.hidden) liveRoom?.refresh(); });
+window.addEventListener('online',() => liveRoom?.refresh());
 
 function watchController() {
   let previous = [];
@@ -430,6 +620,13 @@ function watchController() {
 }
 
 buildTrack();
+const invitedCode = normalizeCode(new URL(location.href).searchParams.get('room') || '');
+if (invitedCode) {
+  let saved;
+  try { saved = JSON.parse(sessionStorage.getItem(hostStorage)); } catch {}
+  if (saved?.code === invitedCode) openRoom({action:'view',code:invitedCode},saved.hostKey);
+  else openRoomPicker(invitedCode);
+}
 if (navigator.getGamepads) {
   try { navigator.getGamepads(); watchController(); } catch {}
 }
