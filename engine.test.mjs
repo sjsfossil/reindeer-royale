@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {applyRoll,createRace,finishRace,getRanks,referenceRules,seeded} from './engine.mjs';
+import {applyRoll,createRace,finishRace,getRanks,isCloseFinish,referenceRules,seeded} from './engine.mjs';
+
+test('close-finish commentary needs two late contenders within one space',()=>{
+  assert.equal(isCloseFinish([10,10,3,2,0,0,0,0,0],referenceRules),false);
+  assert.equal(isCloseFinish([11,10,3,2,0,0,0,0,0],referenceRules),true);
+  assert.equal(isCloseFinish([12,10,3,2,0,0,0,0,0],referenceRules),false);
+  assert.equal(isCloseFinish([14,14,3,2,0,0,0,0,0],referenceRules),true);
+  assert.equal(isCloseFinish([15,14,3,2,0,0,0,0,0],referenceRules),false);
+});
 
 test('shared dice sums pair up and a different result resets the bonus',()=>{
   let state=createRace();

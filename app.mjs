@@ -1,6 +1,6 @@
-import { applyRoll, createRace, getRanks, makeRecording, racers, referenceRules, throwDice } from './engine.mjs?v=live-rooms';
+import { applyRoll, createRace, getRanks, isCloseFinish, makeRecording, racers, referenceRules, throwDice } from './engine.mjs?v=close-finish';
 import { LiveRoom, normalizeCode, roomRequest } from './rooms.mjs';
-import { santaLines } from './santa-lines.mjs';
+import { santaLines } from './santa-lines.mjs?v=bill';
 
 const $ = id => document.getElementById(id);
 const settings = {sound:true, voice:true, pace:2};
@@ -17,6 +17,7 @@ const seriesLength = 4;
 let phase = 'home', round = 1, game = null, state = createRace();
 let countdown = 0, timer, trackRows, audio, screenMode = false;
 let santaBuffer, santaLoading, santaPlaying, santaPending;
+let closeCallPlayed = false;
 let modalKind, pausedForMenu = false;
 let liveRoom = null;
 let paintedRace;
@@ -37,7 +38,7 @@ function useAudio(preview = false) {
     audio ||= new Context();
     if (audio.state !== 'running') audio.resume().then(playSanta).catch(() => {});
     if ((settings.voice || preview) && !santaBuffer && !santaLoading) {
-      santaLoading = fetch(new URL('./assets/santa-race.mp3', import.meta.url))
+      santaLoading = fetch(new URL('./assets/santa-race.mp3?v=bill', import.meta.url))
         .then(response => {
           if (!response.ok) throw new Error('Could not load Santa audio');
           return response.arrayBuffer();
@@ -98,7 +99,7 @@ function say(cue, preview = false) {
   const line = santaLines[cue];
   $('announcements').textContent = line[2];
   if (!settings.voice && !preview) return;
-  const rank = preview ? 4 : cue.startsWith('roll') ? 0 : cue.startsWith('win') || cue === 'cutoff' ? 3 : 1;
+  const rank = preview ? 4 : cue.startsWith('roll') ? 0 : cue.startsWith('win') || cue === 'cutoff' ? 3 : cue === 'close' ? 2 : 1;
   if (!santaPending || rank >= santaPending.rank || performance.now()-santaPending.requested > 1600) {
     santaPending = {line,rank,requested:performance.now()};
   }
@@ -196,6 +197,7 @@ function clearTimer() {
 
 function prepareRace(nextRound) {
   clearTimer();
+  closeCallPlayed = false;
   round = nextRound;
   state = createRace();
   countdown = 0;
@@ -230,13 +232,17 @@ function scheduleRoll() {
 function announceRoll(previous) {
   if (state.finished) {
     chime([523,659,784,1047], .065, .15);
-    say('win' + state.last);
+    const closeWinner = 'winClose' + state.last;
+    say(isCloseFinish(previous.positions,referenceRules) ? closeWinner : 'win' + state.last);
   } else if (state.closed && !previous.closed) {
     chime([440,330,262], .065, .13);
     say('cutoff');
   } else if (!state.closed && state.passed > previous.passed) {
     chime([587,784]);
     say('cross' + state.last);
+  } else if (!closeCallPlayed && isCloseFinish(state.positions,referenceRules)) {
+    closeCallPlayed = true;
+    say('close');
   } else {
     chime(state.step > 1 ? [523,659,880] : [440], .024);
     say((state.step > 1 ? 'boost' : 'roll') + state.total);
@@ -365,6 +371,7 @@ $('settings').onclick = () => {
     + (recorded || liveRoom ? '' : '<div class="pace-row"><span id="pace-label">Seconds between rolls</span><div class="pace-control" role="group" aria-labelledby="pace-label">'
     + '<button type="button" aria-label="Faster" id="faster">−</button><output id="pace-value"></output><button type="button" aria-label="Slower" id="slower">+</button></div></div>')
     + '<div class="voice-row"><label><input id="voice-enabled" type="checkbox"> Santa commentary</label><button type="button" id="voice-preview">Preview Santa</button></div>'
+    + '<small>Santa voice by <a href="https://elevenlabs.io/" target="_blank" rel="noopener noreferrer">elevenlabs.io</a></small>'
     + '<label><input id="sound-enabled" type="checkbox"> Sound effects</label>'
     + '<button class="primary">Continue</button>' + (phase === 'home' ? '' : '<button type="button" id="settings-home">Main Menu</button>') + '</form>');
   $('voice-enabled').checked = settings.voice;
@@ -451,6 +458,7 @@ function drawRoom(snapshot, initial = false) {
   const corrected = !newRound && snapshot.rolls.length < state.rolls;
   if (newRound) {
     clearTimer();
+    closeCallPlayed = false;
     round = snapshot.round;
     state = createRace();
     phase = 'ready';
@@ -460,14 +468,16 @@ function drawRoom(snapshot, initial = false) {
   if (corrected) state = createRace();
   const previous = state;
   const previousPhase = phase;
+  let priorRoll = state;
   for (const dice of snapshot.rolls.slice(state.rolls)) {
+    priorRoll = state;
     state = applyRoll(state,dice[0]+dice[1],referenceRules,dice);
   }
   phase = snapshot.phase;
   countdown = snapshot.countdown;
   if (phase === 'paused' && previousPhase !== 'paused') stopSanta();
   const singleRoll = !initial && !corrected && state.rolls === previous.rolls+1;
-  if (singleRoll || (!initial && state.finished && previousPhase !== 'finished')) announceRoll(previous);
+  if (singleRoll || (!initial && state.finished && previousPhase !== 'finished')) announceRoll(priorRoll);
   else if (!initial && previousPhase === 'countdown' && phase === 'running') {
     chime([523,784]);
     say('off');
@@ -480,6 +490,7 @@ function drawRoom(snapshot, initial = false) {
 
 function attachRoom(snapshot,hostKey) {
   clearTimer();
+  closeCallPlayed = false;
   state = createRace();
   round = snapshot.round;
   phase = 'ready';

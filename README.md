@@ -14,7 +14,7 @@ On the Windows PC, run `py serve.py` from this folder. Open [localhost:8787](htt
 
 - **Randomized Game** rolls fresh dice for four races. In settings, you can adjust the number of seconds between rolls, commentary, and sound effects.
 - **Recorded Games** offers 15 original, repeatable four-race sequences.
-- Santa calls the races in English in every mode. Use **Settings → Preview Santa** to hear him or turn **Santa commentary** off independently of the sound effects. The prerecorded voice clips were generated with Kokoro-82M's `am_santa` voice.
+- Santa calls the races in English in every mode and gets more excited when two reindeer are within one space of each other late in the race. Use **Settings → Preview Santa** to hear him or turn **Santa commentary** off independently of the sound effects. Santa's prerecorded voice uses Bill from [elevenlabs.io](https://elevenlabs.io/).
 - Choose **Start Race** when the table is ready. The app calls the cutoff and shows finishing positions, Snake Eyes, and Boxcars. Use the expand icon for TV view.
 
 Use your tabletop board and tokens to place and settle bets. Run `node --test engine.test.mjs` to verify the shared-number bonuses, cutoff, ties, and simulation calibration.
@@ -22,6 +22,6 @@ Use your tabletop board and tokens to place and settle bets. Run `node --test en
 
 The game plays a single MP3. Cue timings and captions are in `santa-lines.mjs`.
 
-For audio development, install `kokoro-onnx==0.5.0` and `imageio-ffmpeg==0.6.0` in a Python environment. Download `kokoro-v1.0.int8.onnx` and `voices-v1.0.bin` into one folder. [Kokoro ONNX model files](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0)
+For audio development, install `numpy` and `imageio-ffmpeg==0.6.0` in a Python environment and make sure Node is on your PATH. Set `ELEVENLABS_API_KEY` in your environment or pass `--env-file <private-file>`. Keep the key outside the repository.
 
-Run `python tools/build-santa-audio.py <model-folder>` with Node on your PATH. The script reads the race engine for dice and movement lines and rebuilds the audio and timings without an API key.
+Run `python tools/build-santa-audio.py --cache <local-clip-folder>`. The script reads the race engine for dice and movement lines, reuses cached clips, and checks available credits before requesting new audio. Bill's free-plan audio is for noncommercial use with attribution. [ElevenLabs publishing terms](https://elevenlabs.io/docs/help-center/legal/can-i-publish-the-content-i-generate-on-the-platform)

@@ -90,3 +90,9 @@ export function getRanks(positions, ranks = Array(9)) {
   }
   return ranks;
 }
+
+export function isCloseFinish(positions, rules) {
+  const leader = Math.max(...positions);
+  return leader >= rules.finish - 4 && leader < rules.finish
+    && positions.filter(position => position >= leader - 1).length >= 2;
+}
